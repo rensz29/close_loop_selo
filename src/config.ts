@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const MODES = ['discover', 'log', 'webhook'] as const;
+export const MODES = ['discover', 'log', 'write'] as const;
 export type Mode = (typeof MODES)[number];
 
 /** config/watch.json: where the recommendation is (SDLC §4.2). */
@@ -17,6 +17,8 @@ export interface WatchConfig {
   anchorLabel: string;
   /** Screen ids to watch; empty = every screen that has the label. */
   screens: string[];
+  /** A text that starts with this (any case) means Write_inhibit = true (SRW-FR-17). */
+  inhibitPrefix: string;
 }
 
 export interface Config {
@@ -31,9 +33,10 @@ export interface Config {
   emitInitial: boolean;
   saveRaw: boolean;
   rawKeepDays: number;
-  webhookUrl: string | null;
-  webhookToken: string | null;
-  webhookTimeoutMs: number;
+  /** The gateway's address for Write_inhibit (stage 3). */
+  writeUrl: string | null;
+  writeToken: string | null;
+  writeTimeoutMs: number;
   watcherName: string;
   watch: WatchConfig;
 }
@@ -95,13 +98,13 @@ export function loadConfig(
     return Number(v);
   };
 
-  const webhookUrl = str('WEBHOOK_URL');
-  if (webhookUrl && !isWebUrl(webhookUrl)) {
-    problems.push('WEBHOOK_URL must be https://, or http:// only for localhost');
+  const writeUrl = str('WRITE_URL');
+  const writeToken = str('WRITE_TOKEN');
+  if (writeUrl && !isWebUrl(writeUrl, { privateHttp: true })) {
+    problems.push('WRITE_URL must be https://, or http:// to localhost or a private address (10.x, 172.16-31.x, 192.168.x)');
   }
-  if (mode === 'webhook' && !webhookUrl) {
-    problems.push('WEBHOOK_URL is required when SRW_MODE=webhook');
-  }
+  if (mode === 'write' && !writeUrl) problems.push('WRITE_URL is required when SRW_MODE=write');
+  if (mode === 'write' && !writeToken) problems.push('WRITE_TOKEN is required when SRW_MODE=write');
 
   const watchFile = path.resolve(cwd, opts.watchFile ?? DEFAULT_WATCH_FILE);
   let watch: WatchConfig | undefined;
@@ -125,9 +128,9 @@ export function loadConfig(
     emitInitial: bool('EMIT_INITIAL', true),
     saveRaw: bool('SAVE_RAW', false),
     rawKeepDays: int('RAW_KEEP_DAYS', 7, 1),
-    webhookUrl,
-    webhookToken: str('WEBHOOK_TOKEN'),
-    webhookTimeoutMs: int('WEBHOOK_TIMEOUT_MS', 5000, 100),
+    writeUrl,
+    writeToken,
+    writeTimeoutMs: int('WRITE_TIMEOUT_MS', 5000, 100),
     watcherName: str('WATCHER_NAME') ?? os.hostname(),
     watch: watch ?? DEFAULT_WATCH,
   };
@@ -141,6 +144,7 @@ export const DEFAULT_WATCH: WatchConfig = {
   liveEndpoint: '/assetMonitoring/getHmiParameterState/',
   anchorLabel: 'Recommendation:',
   screens: [],
+  inhibitPrefix: 'Inhibit',
 };
 
 /** Checks the shape of config/watch.json (SDLC §4.5). */
@@ -159,6 +163,10 @@ export function parseWatch(raw: unknown): { watch?: WatchConfig; problems: strin
   }
   const screens = raw.screens ?? [];
   if (!isStringArray(screens)) problems.push('"screens" must be a list of screen ids (an empty list means every screen)');
+  const inhibitPrefix = raw.inhibitPrefix ?? DEFAULT_WATCH.inhibitPrefix;
+  if (typeof inhibitPrefix !== 'string' || inhibitPrefix.trim() === '') {
+    problems.push('"inhibitPrefix" must be the start of a text that means Write_inhibit = true, e.g. "Inhibit"');
+  }
 
   if (problems.length > 0) return { problems };
   return {
@@ -168,12 +176,13 @@ export function parseWatch(raw: unknown): { watch?: WatchConfig; problems: strin
       liveEndpoint: raw.liveEndpoint as string,
       anchorLabel: raw.anchorLabel as string,
       screens: screens as string[],
+      inhibitPrefix: (inhibitPrefix as string).trim(),
     },
   };
 }
 
-/** https://, or http:// for this machine only. */
-function isWebUrl(value: string): boolean {
+/** https://, or http:// for this machine only, or also for a private address when `privateHttp` (SRW-E16). */
+function isWebUrl(value: string, opts: { privateHttp?: boolean } = {}): boolean {
   let u: URL;
   try {
     u = new URL(value);
@@ -181,7 +190,17 @@ function isWebUrl(value: string): boolean {
     return false;
   }
   if (u.protocol === 'https:') return true;
-  return u.protocol === 'http:' && LOCAL_HOSTS.has(u.hostname);
+  if (u.protocol !== 'http:') return false;
+  return LOCAL_HOSTS.has(u.hostname) || (opts.privateHttp === true && isPrivateIPv4(u.hostname));
+}
+
+/** 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16. Names are refused: they could point anywhere. */
+export function isPrivateIPv4(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const [a, b, c, d] = m.slice(1).map(Number) as [number, number, number, number];
+  if ([a, b, c, d].some((n) => n > 255)) return false;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

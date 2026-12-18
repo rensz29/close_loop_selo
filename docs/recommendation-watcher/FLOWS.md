@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | **Audience** | The engineering team and the product owner |
-| **Status** | Approved 18 Dec 2026. **Stage 3 (write `Write_inhibit`) specified 18 Dec, waiting for the owner's approval:** it replaces the webhook. Stage 2 (log only) was built 18 Dec, and its live shift on the real Process View is still to do |
+| **Status** | Approved 18 Dec 2026, stage 3 included. **Stage 3 (write `Write_inhibit`) built 18 Dec,** tested with a local fake page and gateway. It replaces the webhook. Not yet written to the real gateway: first the live shift in `log` mode (dry run), then the process owner's OK |
 | **Source of truth** | The requirements below are the short form; the full tables are in [`SDLC.md`](SDLC.md) — update both together |
 
 Cerebra's SELO-3 Process View shows a recommendation after the label **"Recommendation:"**, today *"Inhibit operator from starting next starch mixing batch to avoid excess production which will wait for pasteurization"*. The page asks Cerebra for fresh data every few seconds. The watcher keeps that page open in its own browser, reads each answer as it arrives, and sends an event when **the recommendation's text** changes:

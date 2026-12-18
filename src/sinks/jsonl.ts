@@ -1,4 +1,4 @@
-// data/events.jsonl and the console (SRW-FR-9). The log is also the webhook's outbox (SRW-E7).
+// data/events.jsonl and the console (SRW-FR-9).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { WatchEvent } from '../events';
@@ -27,6 +27,15 @@ export function consoleLine(e: WatchEvent): string {
     case 'recommendation_changed': {
       const c = (e.changes as Record<string, { old: unknown; new: unknown }> | undefined)?.text;
       return `[watch] ${time} ${e.key} CHANGED (v${e.version}): ${quote(c?.old)} → ${quote(c?.new)}`;
+    }
+    case 'inhibit_write': {
+      const result =
+        e.result === 'dry_run'
+          ? 'dry run, nothing sent'
+          : e.result === 'ok'
+            ? `written (${String(e.status)}${Number(e.attempt) > 1 ? `, try ${String(e.attempt)}` : ''})`
+            : `FAILED: ${String(e.detail)}`;
+      return `[watch] ${time} Write_inhibit = ${String(e.value)}, ${result} (${String(e.reason)})`;
     }
     default:
       return `[watch] ${time} ${e.type}${e.reason ? ` (${String(e.reason)})` : ''}${e.detail ? `: ${String(e.detail)}` : ''}`;

@@ -1,5 +1,5 @@
 // npm run replay -- <folder> [--out=<dir>] (SRW-FR-14): saved answers (a discover folder, with its
-// index.jsonl) through the same steps as the watcher, without a browser and without the webhook.
+// index.jsonl) through the same steps as the watcher, without a browser and without the gateway: it never writes Write_inhibit.
 // It writes to its own folder, never to the watcher's state.
 import fs from 'node:fs';
 import path from 'node:path';

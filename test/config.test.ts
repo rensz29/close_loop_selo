@@ -12,7 +12,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-const load = (env: Record<string, string>, mode?: 'discover' | 'log' | 'webhook') =>
+const load = (env: Record<string, string>, mode?: 'discover' | 'log' | 'write') =>
   loadConfig(env, { cwd: dir, ...(mode ? { mode } : {}) });
 
 const problemsOf = (fn: () => unknown): string[] => {
@@ -39,9 +39,9 @@ describe('loadConfig', () => {
       emitInitial: true,
       saveRaw: false,
       rawKeepDays: 7,
-      webhookUrl: null,
-      webhookToken: null,
-      webhookTimeoutMs: 5000,
+      writeUrl: null,
+      writeToken: null,
+      writeTimeoutMs: 5000,
     });
     expect(cfg.watcherName).toBe(os.hostname());
     expect(cfg.watch).toEqual(DEFAULT_WATCH);
@@ -62,13 +62,31 @@ describe('loadConfig', () => {
     expect(problemsOf(() => load({ CEREBRA_URL: 'https://c.example', SRW_MODE: 'armed' }))[0]).toMatch(/^SRW_MODE must be one of/);
   });
 
-  it('needs WEBHOOK_URL in webhook mode, https unless localhost', () => {
-    const base = { CEREBRA_URL: 'https://c.example', SRW_MODE: 'webhook' };
-    expect(problemsOf(() => load(base))).toContain('WEBHOOK_URL is required when SRW_MODE=webhook');
-    expect(problemsOf(() => load({ ...base, WEBHOOK_URL: 'http://closed-loop.example/hook' }))).toContain(
-      'WEBHOOK_URL must be https://, or http:// only for localhost',
+  it('needs WRITE_URL and WRITE_TOKEN in write mode (SDLC §4.5)', () => {
+    const base = { CEREBRA_URL: 'https://c.example', SRW_MODE: 'write' };
+    expect(problemsOf(() => load(base))).toEqual(
+      expect.arrayContaining(['WRITE_URL is required when SRW_MODE=write', 'WRITE_TOKEN is required when SRW_MODE=write']),
     );
-    expect(load({ ...base, WEBHOOK_URL: 'http://localhost:8787/hook' }).webhookUrl).toBe('http://localhost:8787/hook');
+    expect(problemsOf(() => load({ ...base, WRITE_URL: 'http://10.0.0.10:8080/x' }))).toEqual(['WRITE_TOKEN is required when SRW_MODE=write']);
+    const cfg = load({ ...base, WRITE_URL: 'http://10.0.0.10:8080/x', WRITE_TOKEN: 'tok', WRITE_TIMEOUT_MS: '2000' });
+    expect(cfg).toMatchObject({ mode: 'write', writeUrl: 'http://10.0.0.10:8080/x', writeToken: 'tok', writeTimeoutMs: 2000 });
+  });
+
+  it('allows plain http for WRITE_URL only to localhost or a private address (SRW-E16)', () => {
+    const base = { CEREBRA_URL: 'https://c.example', SRW_MODE: 'write', WRITE_TOKEN: 'tok' };
+    const refused = 'WRITE_URL must be https://, or http:// to localhost or a private address (10.x, 172.16-31.x, 192.168.x)';
+    for (const url of ['http://gateway.example/x', 'http://8.8.8.8:8080/x', 'http://11.0.0.1/x', 'http://172.15.0.1/x', 'http://172.32.0.1/x', 'http://192.169.0.1/x', 'http://10.0.0.300/x', 'ftp://10.0.0.1/x', 'not a url']) {
+      expect(problemsOf(() => load({ ...base, WRITE_URL: url })), url).toEqual([refused]);
+    }
+    for (const url of ['http://10.1.2.3:8080/data/v1/x', 'http://172.16.0.1/x', 'http://172.31.255.255/x', 'http://192.168.1.10/x', 'http://localhost:8797/x', 'http://127.0.0.1:8797/x', 'https://gateway.example/x']) {
+      expect(load({ ...base, WRITE_URL: url }).writeUrl, url).toBe(url);
+    }
+    // CEREBRA_URL stays https (or this machine): the private-address rule is for the gateway only.
+    expect(problemsOf(() => load({ CEREBRA_URL: 'http://10.1.2.3/cerebra' }))).toContain('CEREBRA_URL must be an https:// address');
+  });
+
+  it('refuses the old webhook mode', () => {
+    expect(problemsOf(() => load({ CEREBRA_URL: 'https://c.example', SRW_MODE: 'webhook' }))[0]).toBe('SRW_MODE must be one of discover, log, write');
   });
 
   it('checks numbers and true/false settings; SETUP_RELOAD_MIN=0 turns the reload off', () => {
@@ -89,7 +107,7 @@ describe('loadConfig', () => {
   it('lists every problem at once and never prints the token', () => {
     const e = (() => {
       try {
-        load({ SRW_MODE: 'webhook', WEBHOOK_URL: 'ftp://x', WEBHOOK_TOKEN: 'secret-token-123' });
+        load({ SRW_MODE: 'write', WRITE_URL: 'ftp://x', WRITE_TOKEN: 'secret-token-123' });
       } catch (err) {
         return err as ConfigError;
       }
@@ -115,6 +133,14 @@ describe('parseWatch', () => {
     expect(parseWatch({ ...DEFAULT_WATCH, screens: ['578'] }).watch?.screens).toEqual(['578']);
     const { screens: _omit, ...noScreens } = DEFAULT_WATCH;
     expect(parseWatch(noScreens).watch?.screens).toEqual([]);
+  });
+
+  it('inhibitPrefix: "Inhibit" when missing, trimmed, never empty', () => {
+    const { inhibitPrefix: _omit, ...noPrefix } = DEFAULT_WATCH;
+    expect(parseWatch(noPrefix).watch?.inhibitPrefix).toBe('Inhibit');
+    expect(parseWatch({ ...DEFAULT_WATCH, inhibitPrefix: ' Stop ' }).watch?.inhibitPrefix).toBe('Stop');
+    expect(parseWatch({ ...DEFAULT_WATCH, inhibitPrefix: '  ' }).problems[0]).toMatch(/^"inhibitPrefix"/);
+    expect(parseWatch({ ...DEFAULT_WATCH, inhibitPrefix: 3 }).problems[0]).toMatch(/^"inhibitPrefix"/);
   });
 
   it('refuses bad shapes', () => {

@@ -193,3 +193,70 @@ describe('replay', () => {
     expect(again.events.map((e) => [e.type, e.eventId])).toEqual(r.events.map((e) => [e.type, e.eventId]));
   });
 });
+
+describe('Pipeline, stage 3: what is shown now, and each page load starts fresh (SRW-FR-20)', () => {
+  it('shownNow is empty until the first decision, then holds the text, key and version', async () => {
+    const p = await newPipeline();
+    expect(p.shownNow).toEqual([]);
+    await p.handle(SETUP_ENDPOINT, setupAnswer(), t(0));
+    expect(p.shownNow).toEqual([]); // no live answer yet: nothing decided
+    await p.handle(LIVE_ENDPOINT, liveAnswer(), t(5));
+    expect(p.shownNow).toEqual([{ key: 'recommendation@901', version: 1, text: RECOMMENDATION }]);
+    await p.handle(LIVE_ENDPOINT, liveAnswer({ '7002': { tag: 'EXPRESSION_7002', label: 'Release batch' } }), t(10));
+    expect(p.shownNow).toEqual([{ key: 'recommendation@901', version: 2, text: 'Release batch' }]);
+  });
+
+  it('after resetPage, the old frame is forgotten: live answers alone decide nothing', async () => {
+    const p = await newPipeline();
+    await load(p, 0);
+    expect(p.knowsFrames).toBe(true);
+    await p.resetPage();
+    expect(p.knowsFrames).toBe(false);
+    expect(await p.handle(LIVE_ENDPOINT, liveAnswer({ '7002': { tag: 'EXPRESSION_7002', label: 'Release batch' } }), t(600))).toEqual([]);
+    // what was shown is kept until the new page load decides (a reload alone doesn't change Write_inhibit)
+    expect(p.shownNow.map((s) => s.text)).toEqual([RECOMMENDATION]);
+  });
+
+  it('after resetPage, the setup answer waits for the next live answer, as at a start', async () => {
+    const p = await newPipeline();
+    await load(p, 0);
+    await p.resetPage();
+    expect(await p.handle(SETUP_ENDPOINT, setupAnswer({ text: 'Release batch' }), t(600))).toEqual([]);
+    const [ev] = await p.handle(LIVE_ENDPOINT, liveAnswer(), t(605));
+    expect(ev).toMatchObject({ type: 'recommendation_changed', version: 2, text: 'Release batch' });
+    expect(p.shownNow).toEqual([{ key: 'recommendation@901', version: 2, text: 'Release batch' }]);
+  });
+
+  it('a reload that lands on another screen with its own frame: only the new frame is shown', async () => {
+    const p = await newPipeline();
+    await load(p, 0);
+    await p.resetPage();
+    await p.handle(SETUP_ENDPOINT, setupAnswer({ screen: '777', text: 'Check the pump' }), t(600));
+    await p.handle(LIVE_ENDPOINT, liveAnswer(), t(605));
+    expect(p.shownNow.map((s) => s.key)).toEqual(['recommendation@777']);
+  });
+
+  it('a reload that lands on a screen without the frame: nothing known, the old text kept until the stale rule', async () => {
+    const p = await newPipeline();
+    await load(p, 0);
+    await p.resetPage();
+    const other = setupAnswer({ screen: '900' });
+    delete (other.data.hmiOperatingUnitGraphics['900'] as Record<string, unknown>)['5001'];
+    await p.handle(SETUP_ENDPOINT, other, t(600));
+    await p.handle(LIVE_ENDPOINT, liveAnswer(), t(605));
+    expect(p.knowsFrames).toBe(false);
+    expect(p.silentSinceReload).toBe(false); // answers come: it's the wrong screen, not a silent Cerebra
+    expect(p.shownNow.map((s) => s.text)).toEqual([RECOMMENDATION]);
+  });
+
+  it('silentSinceReload: the frame was seen, and no answer came since the reset', async () => {
+    const p = await newPipeline();
+    expect(p.silentSinceReload).toBe(false); // never seen a frame: that's "wrong screen", not "silent"
+    await load(p, 0);
+    expect(p.silentSinceReload).toBe(false);
+    await p.resetPage();
+    expect(p.silentSinceReload).toBe(true);
+    await p.handle(LIVE_ENDPOINT, liveAnswer(), t(600));
+    expect(p.silentSinceReload).toBe(false);
+  });
+});

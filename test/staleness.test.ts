@@ -39,3 +39,36 @@ describe('Staleness (SRW-FR-12)', () => {
     expect(noFrame.tick(242 * S, false, 241 * S)).toEqual({ action: 'reload', stale: 'NO_RECOMMENDATION_FRAME' });
   });
 });
+
+describe('Staleness, stage 3 (SRW-FR-20)', () => {
+  it('a setup reload restarts the timer: forgetting the frame is not stale by itself', () => {
+    const st = new Staleness(AFTER, 0);
+    expect(st.tick(595 * S, true, 594 * S)).toEqual({ action: 'none' });
+    st.reloaded(600 * S); // frames forgotten
+    expect(st.tick(605 * S, false, 599 * S)).toEqual({ action: 'none' });
+    expect(st.tick(700 * S, false, 699 * S)).toEqual({ action: 'none' });
+    expect(st.tick(721 * S, false, 720 * S)).toEqual({ action: 'reload' }); // 120 s after the reload, still no frame
+    expect(st.tick(842 * S, false, 840 * S)).toEqual({ action: 'reload', stale: 'NO_RECOMMENDATION_FRAME' });
+  });
+
+  it('a frame back within the time: nothing', () => {
+    const st = new Staleness(AFTER, 0);
+    st.reloaded(600 * S);
+    expect(st.tick(610 * S, true, 608 * S)).toEqual({ action: 'none' });
+    expect(st.tick(800 * S, true, 798 * S)).toEqual({ action: 'none' });
+  });
+
+  it('Cerebra silent after the frame was seen: NO_LIVE_DATA, not NO_RECOMMENDATION_FRAME', () => {
+    const st = new Staleness(AFTER, 0);
+    st.reloaded(600 * S);
+    expect(st.tick(721 * S, false, 590 * S, true)).toEqual({ action: 'reload' });
+    expect(st.tick(842 * S, false, 590 * S, true)).toEqual({ action: 'reload', stale: 'NO_LIVE_DATA' });
+  });
+
+  it('reloaded() never moves the timer back', () => {
+    const st = new Staleness(AFTER, 500 * S);
+    st.reloaded(100 * S);
+    expect(st.tick(610 * S, false, null)).toEqual({ action: 'none' });
+    expect(st.tick(621 * S, false, null)).toEqual({ action: 'reload' });
+  });
+});

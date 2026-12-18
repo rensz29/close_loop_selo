@@ -20,8 +20,11 @@ export class Staleness {
     this.since = startedAt;
   }
 
-  /** Call every few seconds. `knowsFrames` and `lastLiveAt` come from the pipeline. */
-  tick(now: number, knowsFrames: boolean, lastLiveAt: number | null): StaleAction {
+  /**
+   * Call every few seconds. `knowsFrames`, `lastLiveAt` and `cerebraSilent` come from the pipeline.
+   * `cerebraSilent`: the frame was seen before, but no answer came since the last reload (Cerebra down).
+   */
+  tick(now: number, knowsFrames: boolean, lastLiveAt: number | null, cerebraSilent = false): StaleAction {
     const fresh = knowsFrames && lastLiveAt !== null && now - lastLiveAt < this.staleAfterMs;
     if (fresh) {
       const wasStale = this.phase === 'stale';
@@ -39,9 +42,17 @@ export class Staleness {
     }
     if (this.phase === 'reloaded') {
       this.phase = 'stale';
-      return { action: 'reload', stale: knowsFrames ? 'NO_LIVE_DATA' : 'NO_RECOMMENDATION_FRAME' };
+      return { action: 'reload', stale: knowsFrames || cerebraSilent ? 'NO_LIVE_DATA' : 'NO_RECOMMENDATION_FRAME' };
     }
     return { action: 'reload' };
+  }
+
+  /**
+   * Every reload restarts the timer (SRW-FR-20): the frames were just forgotten, and the page needs
+   * time to load before it counts as stuck.
+   */
+  reloaded(now: number): void {
+    this.since = Math.max(this.since, now);
   }
 
   get isStale(): boolean {

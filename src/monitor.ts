@@ -1,4 +1,4 @@
-// npm start / npm run discover: discover (stage 1) or log (stage 2). Webhook mode comes in stage 3.
+// npm start / npm run discover: discover (stage 1), log (stage 2) or write (stage 3).
 import './env';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +22,7 @@ function parseArgs(argv: string[]): { mode?: Mode; minutes?: number } {
     const [key, value] = arg.split('=', 2);
     if (key === '--mode' && value && (MODES as readonly string[]).includes(value)) out.mode = value as Mode;
     else if (key === '--minutes' && value && /^\d+$/.test(value) && Number(value) > 0) out.minutes = Number(value);
-    else throw new Error(`Unknown argument "${arg}". Use --mode=discover|log|webhook and --minutes=N`);
+    else throw new Error(`Unknown argument "${arg}". Use --mode=discover|log|write and --minutes=N`);
   }
   return out;
 }
@@ -87,10 +87,6 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const cfg = loadConfig(process.env, { mode: args.mode });
   if (cfg.mode === 'discover') await runDiscover(cfg, args.minutes);
-  if (cfg.mode === 'webhook') {
-    console.error('SRW_MODE=webhook belongs to stage 3 and isn\'t built yet. Use SRW_MODE=log.');
-    process.exit(1);
-  }
   await runWatch(cfg);
 }
 

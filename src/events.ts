@@ -5,6 +5,7 @@ import type { Snapshot } from './state';
 export type EventType =
   | 'recommendation_initial'
   | 'recommendation_changed'
+  | 'inhibit_write'
   | 'data_stale'
   | 'data_resumed'
   | 'session_expired'
