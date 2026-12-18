@@ -1,0 +1,28 @@
+{
+  "name": "selo-recommendation-watcher",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Watches the Cerebra SELO-3 Process View and reports recommendation changes (docs/recommendation-watcher)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "login": "tsx src/login.ts",
+    "discover": "tsx src/monitor.ts --mode=discover",
+    "start": "tsx src/monitor.ts",
+    "replay": "tsx src/replay.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "playwright": "^1.66.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12"
+  }
+}

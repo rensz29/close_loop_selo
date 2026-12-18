@@ -1,0 +1,6 @@
+{
+  "setupEndpoint": "/assetMonitoring/getHMISubsystemMetaData/",
+  "liveEndpoint": "/assetMonitoring/getHmiParameterState/",
+  "anchorLabel": "Recommendation:",
+  "screens": []
+}
